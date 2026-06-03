@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Lat/Long Converter</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #74ebd5 0%, #ACB6E5 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+    }
+    .container {
+      background: #fff;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+      max-width: 500px;
+      width: 100%;
+    }
+    h2 {
+      text-align: center;
+      color: #333;
+      margin-bottom: 20px;
+    }
+    h3 {
+      color: #444;
+      margin-top: 20px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 5px;
+    }
+    label {
+      display: block;
+      margin: 8px 0 4px;
+      font-weight: bold;
+      color: #555;
+    }
+    input, select {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 12px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 14px;
+      box-sizing: border-box;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      cursor: pointer;
+      transition: background 0.3s ease;
+      margin-top: 8px;
+    }
+    button:hover {
+      background: #45a049;
+    }
+    .swap-btn {
+      background: #2196F3;
+    }
+    .swap-btn:hover {
+      background: #1976D2;
+    }
+    .excel-btn {
+      background: #E44D26;
+    }
+    .excel-btn:hover {
+      background: #D33C16;
+    }
+    p {
+      background: #f9f9f9;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #ddd;
+      font-weight: bold;
+      color: #333;
+      word-wrap: break-word;
+    }
+    #map {
+      height: 300px;
+      margin-top: 15px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+    }
+    .excel-section {
+      margin-top: 25px;
+      padding-top: 20px;
+      border-top: 2px dashed #ccc;
+    }
+    .instructions {
+      font-weight: normal !important;
+      font-size: 13px !important;
+      color: #555 !important;
+      background: #f5f5f5 !important;
+      line-height: 1.5;
+    }
+    @media (max-width: 480px) {
+      .container {
+        padding: 20px;
+        max-width: 100%;
+      }
+      h2 {
+        font-size: 20px;
+      }
+      input, select, button {
+        font-size: 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Latitude/Longitude Converter</h2>
+
+    <button class="swap-btn" onclick="swapMode()">Swap Conversion Direction</button>
+
+    <div id="dmsSection">
+      <h3>Latitude (DMS)</h3>
+      <label>Degrees:</label><input id="latDeg" type="number">
+      <label>Minutes:</label><input id="latMin" type="number">
+      <label>Seconds:</label><input id="latSec" type="number">
+      <label>Direction:</label>
+      <select id="latDir"><option>N</option><option>S</option></select>
+
+      <h3>Longitude (DMS)</h3>
+      <label>Degrees:</label><input id="lonDeg" type="number">
+      <label>Minutes:</label><input id="lonMin" type="number">
+      <label>Seconds:</label><input id="lonSec" type="number">
+      <label>Direction:</label>
+      <select id="lonDir"><option>E</option><option>W</option></select>
+
+      <button onclick="toDecimal()">Convert to Decimal</button>
+      <button onclick="copyResult('decimalResult')">Copy Result</button>
+      <p id="decimalResult">Decimal Coordinates will show up here...</p>
+    </div>
+
+    <div id="decimalSection" style="display:none;">
+      <h3>Latitude (Decimal)</h3>
+      <input id="latDecimal" type="number" step="any" placeholder="e.g. 40.7128">
+      <h3>Longitude (Decimal)</h3>
+      <input id="lonDecimal" type="number" step="any" placeholder="e.g. -74.0060">
+
+      <button onclick="toDMS()">Convert to DMS</button>
+      <button onclick="copyResult('dmsResult')">Copy Result</button>
+      <p id="dmsResult">DMS Coordinates will show up here...</p>
+    </div>
+
+    <div class="excel-section">
+      <h3>Bulk Excel Conversion (Deep Scan Mode)</h3>
+      <p class="instructions">
+        <strong>Deep Scan Active:</strong> This will look into every row to find values. Make sure your active mode selection above matches your file data before uploading.
+      </p>
+      <input type="file" id="excelFile" accept=".xlsx, .xls, .csv" />
+      <button class="excel-btn" onclick="processExcel()">Process & Download Excel</button>
+    </div>
+
+    <div id="map"></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  
+  <script>
+    let map = null;
+    let marker = null;
+    let currentMode = "DMS"; 
+
+    try {
+      map = L.map('map').setView([0,0], 2);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+      }).addTo(map);
+      marker = L.marker([0,0]).addTo(map);
+    } catch (e) {
+      document.getElementById('map').style.display = 'none';
+    }
+
+    function convertDMSToDecimal(deg, min, sec, dir) {
+      let decimal = deg + (min / 60) + (sec / 3600);
+      if (dir === 'S' || dir === 'W') decimal *= -1;
+      return decimal;
+    }
+
+    function convertDecimalToDMS(decimal, isLat) {
+      if (isNaN(decimal)) return { deg: 0, min: 0, sec: 0, dir: isLat ? 'N' : 'E' };
+      let dir = isLat ? (decimal >= 0 ? 'N' : 'S') : (decimal >= 0 ? 'E' : 'W');
+      decimal = Math.abs(decimal);
+      let deg = Math.floor(decimal);
+      let minFloat = (decimal - deg) * 60;
+      let min = Math.floor(minFloat);
+      let sec = parseFloat(((minFloat - min) * 60).toFixed(2));
+      return { deg, min, sec, dir };
+    }
+
+    function toDecimal() {
+      let latDeg = parseFloat(document.getElementById('latDeg').value) || 0;
+      let latMin = parseFloat(document.getElementById('latMin').value) || 0;
+      let latSec = parseFloat(document.getElementById('latSec').value) || 0;
+      let latDir = document.getElementById('latDir').value;
+      let lonDeg = parseFloat(document.getElementById('lonDeg').value) || 0;
+      let lonMin = parseFloat(document.getElementById('lonMin').value) || 0;
+      let lonSec = parseFloat(document.getElementById('lonSec').value) || 0;
+      let lonDir = document.getElementById('lonDir').value;
+
+      let latDecimal = convertDMSToDecimal(latDeg, latMin, latSec, latDir);
+      let lonDecimal = convertDMSToDecimal(lonDeg, lonMin, lonSec, lonDir);
+      document.getElementById('decimalResult').innerText = `Decimal Coordinates: ${latDecimal.toFixed(6)}, ${lonDecimal.toFixed(6)}`;
+      updateMap(latDecimal, lonDecimal);
+    }
+
+    function toDMS() {
+      let latDecimal = parseFloat(document.getElementById('latDecimal').value);
+      let lonDecimal = parseFloat(document.getElementById('lonDecimal').value);
+      if (isNaN(latDecimal) || isNaN(lonDecimal)) {
+        document.getElementById('dmsResult').innerText = "Please enter valid numbers.";
+        return;
+      }
+      let lat = convertDecimalToDMS(latDecimal, true);
+      let lon = convertDecimalToDMS(lonDecimal, false);
+      document.getElementById('dmsResult').innerText = `DMS Coordinates: ${lat.deg}° ${lat.min}' ${lat.sec}" ${lat.dir}, ${lon.deg}° ${lon.min}' ${lon.sec}" ${lon.dir}`;
+      updateMap(latDecimal, lonDecimal);
+    }
+
+    // Parse raw text or values into clean coordinate units
+    function parseNumericValues(row) {
+      let numbers = [];
+      row.forEach(cell => {
+        if (cell !== null && cell !== undefined && cell !== "") {
+          // If cell is text like '40°12'30"N', parse out chunks
+          let matches = cell.toString().match(/-?\d+(\.\d+)?/g);
+          if (matches) {
+            matches.forEach(num => numbers.push({ val: parseFloat(num), originalCell: cell }));
+          }
+        }
+      });
+      return numbers;
+    }
+
+    function findDirectionInRow(row) {
+      let directions = { lat: null, lon: null };
+      row.forEach(cell => {
+        if (cell) {
+          let str = cell.toString().toUpperCase().trim();
+          if (str === 'N' || str === 'S') directions.lat = str;
+          if (str === 'E' || str === 'W') directions.lon = str;
+        }
+      });
+      return directions;
+    }
+
+    function processExcel() {
+      let fileInput = document.getElementById('excelFile');
+      if (!fileInput.files.length) {
+        alert("Please select a file first!");
+        return;
+      }
+
+      let file = fileInput.files[0];
+      let reader = new FileReader();
+
+      reader.onload = function(e) {
+        try {
+          let data = new Uint8Array(e.target.result);
+          let workbook = XLSX.read(data, { type: 'array', cellDates: true });
+          let sheetName = workbook.SheetNames[0];
+          let worksheet = workbook.Sheets[sheetName];
+          let rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+          
+          let outputRows = [];
+          let conversionCount = 0;
+
+          // Header Processing Row
+          let headerRow = [...rawRows[0]];
+          if (currentMode === "DMS") {
+            headerRow.push("Calculated_Latitude_Decimal", "Calculated_Longitude_Decimal");
+          } else {
+            headerRow.push("Calculated_Lat_DMS", "Calculated_Lon_DMS");
+          }
+          outputRows.push(headerRow);
+
+          // Loop over data body
+          for (let i = 1; i < rawRows.length; i++) {
+            let row = rawRows[i];
+            let extendedRow = [...row];
+            let numbersFound = parseNumericValues(extendedRow);
+            let converted = false;
+
+            if (currentMode === "DMS") {
+              // DMS setup needs at least 4 elements (Deg, Min, Sec is optional/defaulted, plus Directions)
+              let dirs = findDirectionInRow(extendedRow);
+              
+              if (numbersFound.length >= 4) {
+                // If directions aren't text cells, assume index positioning
+                let latD = numbersFound[0]?.val || 0;
+                let latM = numbersFound[1]?.val || 0;
+                let latS = numbersFound.length >= 6 ? numbersFound[2].val : 0;
+                
+                let lonIdx = numbersFound.length >= 6 ? 3 : 2;
+                let lonD = numbersFound[lonIdx]?.val || 0;
+                let lonM = numbersFound[lonIdx+1]?.val || 0;
+                let lonS = numbersFound.length >= 6 ? numbersFound[lonIdx+2].val : 0;
+
+                let finalLatDir = dirs.lat || (latD >= 0 ? 'N' : 'S');
+                let finalLonDir = dirs.lon || (lonD >= 0 ? 'E' : 'W');
+
+                let finalLat = convertDMSToDecimal(Math.abs(latD), Math.abs(latM), Math.abs(latS), finalLatDir);
+                let finalLon = convertDMSToDecimal(Math.abs(lonD), Math.abs(lonM), Math.abs(lonS), finalLonDir);
+
+                extendedRow.push(parseFloat(finalLat.toFixed(6)), parseFloat(finalLon.toFixed(6)));
+                converted = true;
+                conversionCount++;
+              }
+            } else {
+              // Decimal Scan Mode: Find two numbers matching latitude (-90 to 90) and longitude (-180 to 180) boundaries
+              let validCoords = [];
+              for (let n = 0; n < numbersFound.length; n++) {
+                let v = numbersFound[n].val;
+                // Exclude pure structural zeros or common small index flags 
+                if (v !== 0 && Math.abs(v) > 0.0001) {
+                  validCoords.push(v);
+                }
+              }
+
+              if (validCoords.length >= 2) {
+                let latDec = validCoords[0];
+                let lonDec = validCoords[1];
+
+                // Validate realistic global boundaries
+                if (Math.abs(latDec) <= 90 && Math.abs(lonDec) <= 180) {
+                  let latDMS = convertDecimalToDMS(latDec, true);
+                  let lonDMS = convertDecimalToDMS(lonDec, false);
+
+                  extendedRow.push(
+                    `${latDMS.deg}° ${latDMS.min}' ${latDMS.sec}" ${latDMS.dir}`,
+                    `${lonDMS.deg}° ${lonDMS.min}' ${lonDMS.sec}" ${lonDMS.dir}`
+                  );
+                  converted = true;
+                  conversionCount++;
+                }
+              }
+            }
+
+            if (!converted) {
+              extendedRow.push("", ""); // Fill empty blanks if row math fails context requirements
+            }
+            outputRows.push(extendedRow);
+          }
+
+          if(conversionCount === 0) {
+            alert("Warning: Processed file, but could not detect matching coordinates. Make sure your active layout mode matches the file.");
+          }
+
+          let newWorksheet = XLSX.utils.aoa_to_sheet(outputRows);
+          let newWorkbook = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(newWorkbook, newWorksheet, "Data");
+          XLSX.writeFile(newWorkbook, "Converted_Coordinates.xlsx");
+          
+        } catch (err) {
+          alert("Error processing file structure.");
+          console.error(err);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function copyResult(elementId) {
+      let text = document.getElementById(elementId).innerText;
+      if (text && !text.includes("will show up here")) {
+        let cleanText = text.replace("Decimal Coordinates: ", "").replace("DMS Coordinates: ", "");
+        navigator.clipboard.writeText(cleanText);
+        alert("Copied!");
+      }
+    }
+
+    function swapMode() {
+      let dmsSection = document.getElementById('dmsSection');
+      let decimalSection = document.getElementById('decimalSection');
+      if (window.getComputedStyle(dmsSection).display === "none") {
+        dmsSection.style.display = "block";
+        decimalSection.style.display = "none";
+        currentMode = "DMS";
+      } else {
+        dmsSection.style.display = "none";
+        decimalSection.style.display = "block";
+        currentMode = "Decimal";
+      }
+    }
+
+    function updateMap(lat, lon) {
+      if (map && marker) {
+        marker.setLatLng([lat, lon]);
+        map.setView([lat, lon], 6);
+      }
+    }
+  </script>
+</body>
+</html>
